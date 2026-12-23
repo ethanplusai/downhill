@@ -51,6 +51,12 @@ struct Governor {
         w.clear();
         skip = 3;
     } // the next few results still belong to the old tier
+    // The finest tier the power source allows. It holds a locked tier back too, until power returns.
+    void limit(int finest) {
+        best = finest;
+        if (lock >= 0)
+            lvl = std::min(std::max(lock, best), NTIER - 1);
+    }
     float pct(float q, size_t last) const {
         std::vector<float> s(w.end() - (long)std::min(last, w.size()), w.end());
         size_t k = std::min(s.size() - 1, (size_t)(s.size() * q));
@@ -59,7 +65,7 @@ struct Governor {
     }
     void feed(double now, uint seq, float ms) {
         if (lock >= 0) {
-            lvl = std::min(lock, NTIER - 1);
+            limit(best);
             return;
         }
         if (lvl < best) {
