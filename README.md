@@ -44,9 +44,9 @@ Press **Return** on the keyboard, **A** on Xbox or **Cross** on PlayStation to d
 
 The build script uses ad hoc signing for your Mac. It includes the [MIT license](LICENSE) at `Downhill.app/Contents/Resources/LICENSE.txt`. It leaves an existing build untouched. To build another copy, run `./scripts/build.sh build/second-run` and open `build/second-run/Downhill.app`.
 
-Downhill starts in **Maximum Detail** and targets 60 fps. Press **Command + I** to see the display rate and internal resolution. **Command + 1** selects Adaptive HD and **Command + 2** restores Maximum Detail. **Command + J** hides the riding HUD. If the frame rate drops, check for other apps using the GPU.
+Downhill starts in **Maximum Detail** and targets 60 fps. Press **Command + I** to see the display rate and internal resolution. **Command + 1** selects Adaptive HD and **Command + 2** restores Maximum Detail. On battery or in Low Power Mode, both settings lower the detail until full power returns. **Command + J** hides the riding HUD. If the frame rate drops, check for other apps using the GPU.
 
-The game runs offline. Your best score, time and preferences stay on your Mac. Your current highlight stays in memory until you restart or quit. Save it first if you want to keep it.
+The game runs offline. Your best score, time and preferences, including graphics, HUD and controller vibration, stay on your Mac. Your current highlight stays in memory until you restart or quit. Save it first if you want to keep it.
 
 </details>
 

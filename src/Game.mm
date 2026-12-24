@@ -212,7 +212,7 @@ struct Game {
 
 // ================================================================ handing frames to the GPU
 static int gTier = 0, gRideSeconds = 0;
-static bool gStats = false, gFullScreen = false;
+static bool gStats = false, gFullScreen = false, gTierSet = false; // gTierSet: quality chosen on the command line
 
 // The window benchmark measures display callbacks independently of simulation ticks and submissions.
 // Only enabled by --ride-bench. The drawable owns its callback until presentation, including at shutdown.
@@ -415,6 +415,29 @@ static int selfTest() {
         good &= std::fabs(sample.rate() - 30) < .001;
         sample.reset();
         check(good && sample.rate() == 0, "display frame meter", "60 and 30 Hz, duplicate callbacks, reset");
+    }
+    {
+        Governor full, open;
+        full.lock = full.lvl = 0;
+        full.limit(3);
+        full.feed(1, 1, 5);
+        bool good = full.lvl == 3;
+        full.limit(5);
+        good &= full.lvl == 5;
+        full.limit(0);
+        good &= full.lvl == 0;
+        // Paused frames skip feed(), so power changes must take effect in limit() alone.
+        open.lvl = 0;
+        open.limit(3);
+        good &= open.lvl == 3;
+        open.limit(5);
+        good &= open.lvl == 5;
+        open.limit(0);
+        good &= open.lvl == 5; // Let frame timings drive recovery.
+        open.lvl = 6;
+        open.limit(3);
+        good &= open.lvl == 6; // Keep a lower detail level chosen under load.
+        check(good, "power limits detail", "battery, low power, back to full");
     }
     Input none, l, r, br, tk, jp;
     l.steer = -1;
@@ -1287,7 +1310,9 @@ static int bench(int dw, int dh) {
 }
 
 // ================================================================ the window
-static NSString *const kScore = @"bestScore", *const kTime = @"bestTime", *const kMute = @"muted";
+static NSString *const kScore = @"bestScore", *const kTime = @"bestTime", *const kMute = @"muted",
+                       *const kAdaptive = @"adaptiveQuality", *const kHideHUD = @"hideHUD",
+                       *const kSkipRumble = @"skipVibration";
 @interface GameView : MTKView
 @end
 @interface AppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, MTKViewDelegate>
@@ -1356,7 +1381,7 @@ static NSString *const kScore = @"bestScore", *const kTime = @"bestTime", *const
     NSTextField* _wait;
     NSTextField* _notice;
     std::shared_ptr<replay::Job> _job;
-    BOOL _quitAfterSave, _savingTall;
+    BOOL _quitAfterSave, _savingTall, _fixedTier;
     double _noticeUntil;
     World _world;
     Renderer _r;
@@ -1377,9 +1402,13 @@ static NSString *const kScore = @"bestScore", *const kTime = @"bestTime", *const
     id _activity;
 }
 - (void)applicationDidFinishLaunching:(NSNotification*)n {
-    _gov.lock = gTier;
-    if (gTier >= 0)
-        _gov.lvl = gTier;
+    // Command-line choices and benchmarks never depend on what was saved in the menus.
+    NSUserDefaults* saved = NSUserDefaults.standardUserDefaults;
+    _gov.lock = !gTierSet && !gRideSeconds && [saved boolForKey:kAdaptive] ? -1 : gTier;
+    if (_gov.lock >= 0)
+        _gov.lvl = _gov.lock;
+    _fixedTier = _gov.lock >= 0 && (gTierSet || gRideSeconds);
+    _g.showHUD = gRideSeconds || ![saved boolForKey:kHideHUD];
     [self buildMenu];
     _mouse = NSMakePoint(-1, -1);
     NSRect vis = NSScreen.mainScreen ? NSScreen.mainScreen.visibleFrame : NSMakeRect(0, 0, 1440, 900);
@@ -1510,7 +1539,8 @@ static NSString *const kScore = @"bestScore", *const kTime = @"bestTime", *const
     [a addItem:NSMenuItem.separatorItem];
     _rumbleMenu = [a addItemWithTitle:@"Controller Vibration" action:@selector(toggleRumble:) keyEquivalent:@""];
     _rumbleMenu.target = self;
-    _rumbleMenu.state = NSControlStateValueOn;
+    _rumbleMenu.state =
+        [NSUserDefaults.standardUserDefaults boolForKey:kSkipRumble] ? NSControlStateValueOff : NSControlStateValueOn;
     [a addItem:NSMenuItem.separatorItem];
     [a addItemWithTitle:@"Hide Downhill" action:@selector(hide:) keyEquivalent:@"h"];
     NSMenuItem* o = [a addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"];
@@ -1526,7 +1556,7 @@ static NSString *const kScore = @"bestScore", *const kTime = @"bestTime", *const
     [graphics addItem:NSMenuItem.separatorItem];
     _hudMenu = [graphics addItemWithTitle:@"Show Riding HUD" action:@selector(toggleHUD:) keyEquivalent:@"j"];
     _hudMenu.target = self;
-    _hudMenu.state = NSControlStateValueOn;
+    _hudMenu.state = _g.showHUD ? NSControlStateValueOn : NSControlStateValueOff;
     _meterMenu = [graphics addItemWithTitle:@"Show Frame Rate" action:@selector(toggleMeter:) keyEquivalent:@"i"];
     _meterMenu.target = self;
     NSMenu* highlights = sub(@"Replay");
@@ -1552,7 +1582,9 @@ static NSString *const kScore = @"bestScore", *const kTime = @"bestTime", *const
     _gov.lock = sender == _quality ? 0 : -1;
     if (_gov.lock >= 0)
         _gov.lvl = _gov.lock;
+    _fixedTier = NO;
     _power = 0;
+    [NSUserDefaults.standardUserDefaults setBool:_gov.lock < 0 forKey:kAdaptive];
     _adaptive.state = _gov.lock < 0 ? NSControlStateValueOn : NSControlStateValueOff;
     _quality.state = _gov.lock == 0 ? NSControlStateValueOn : NSControlStateValueOff;
 }
@@ -1563,6 +1595,7 @@ static NSString *const kScore = @"bestScore", *const kTime = @"bestTime", *const
 - (void)toggleHUD:(id)sender {
     _g.showHUD = !_g.showHUD;
     _hudMenu.state = _g.showHUD ? NSControlStateValueOn : NSControlStateValueOff;
+    [NSUserDefaults.standardUserDefaults setBool:!_g.showHUD forKey:kHideHUD];
 }
 - (void)stopRumble {
     [_rumble cancel];
@@ -1571,6 +1604,7 @@ static NSString *const kScore = @"bestScore", *const kTime = @"bestTime", *const
 - (void)toggleRumble:(NSMenuItem*)sender {
     sender.state = sender.state == NSControlStateValueOn ? NSControlStateValueOff : NSControlStateValueOn;
     [self stopRumble];
+    [NSUserDefaults.standardUserDefaults setBool:sender.state != NSControlStateValueOn forKey:kSkipRumble];
 }
 - (void)pauseRide {
     if (gRideSeconds && displayTimes.start > 0)
@@ -1865,7 +1899,8 @@ static NSString *const kScore = @"bestScore", *const kTime = @"bestTime", *const
     if (t > _power) {
         _power = t + 8;
         _battery = IOPSGetTimeRemainingEstimate() != kIOPSTimeRemainingUnlimited;
-        _gov.best = NSProcessInfo.processInfo.lowPowerModeEnabled ? 5 : _battery ? 3 : 0;
+        const int finest = NSProcessInfo.processInfo.lowPowerModeEnabled ? 5 : _battery ? 3 : 0;
+        _gov.limit(_fixedTier ? 0 : finest);
     }
     NSInteger f = !(NSApp.isActive && _win.isKeyWindow)      ? 10
                   : _g.mode == M_RIDE || _g.mode == M_REPLAY ? 60
@@ -2046,7 +2081,7 @@ int main(int argc, const char** argv) {
     @autoreleasepool {
         for (int i = 1; i < argc; i++) {
             if (!strcmp(argv[i], "--adaptive"))
-                gTier = -1;
+                gTier = -1, gTierSet = true;
             if (!strcmp(argv[i], "--fullscreen"))
                 gFullScreen = true;
             if (!strcmp(argv[i], "--ride-bench")) {
@@ -2059,7 +2094,7 @@ int main(int argc, const char** argv) {
             if (!strcmp(argv[i], "--stats"))
                 gStats = true;
             if (!strcmp(argv[i], "--tier") && i + 1 < argc)
-                gTier = std::max(0, std::min(NTIER - 1, atoi(argv[i + 1])));
+                gTier = std::max(0, std::min(NTIER - 1, atoi(argv[i + 1]))), gTierSet = true;
         }
         for (int i = 1; i < argc; i++) {
             if (!strcmp(argv[i], "--bench"))
