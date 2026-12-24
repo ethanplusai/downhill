@@ -56,6 +56,8 @@ struct Governor {
         best = finest;
         if (lock >= 0)
             lvl = std::min(std::max(lock, best), NTIER - 1);
+        else if (lvl < best)
+            go(best);
     }
     float pct(float q, size_t last) const {
         std::vector<float> s(w.end() - (long)std::min(last, w.size()), w.end());

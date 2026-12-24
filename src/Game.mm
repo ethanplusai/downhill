@@ -426,9 +426,17 @@ static int selfTest() {
         good &= full.lvl == 5;
         full.limit(0);
         good &= full.lvl == 0;
+        // Paused frames skip feed(), so power changes must take effect in limit() alone.
+        open.lvl = 0;
+        open.limit(3);
+        good &= open.lvl == 3;
         open.limit(5);
-        open.feed(1, 1, 5);
         good &= open.lvl == 5;
+        open.limit(0);
+        good &= open.lvl == 5; // Let frame timings drive recovery.
+        open.lvl = 6;
+        open.limit(3);
+        good &= open.lvl == 6; // Keep a lower detail level chosen under load.
         check(good, "power limits detail", "battery, low power, back to full");
     }
     Input none, l, r, br, tk, jp;
